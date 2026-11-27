@@ -1,0 +1,6 @@
+flask
+gunicorn
+pymysql
+requests
+pytest
+ruff
