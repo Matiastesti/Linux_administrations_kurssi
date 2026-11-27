@@ -1,5 +1,6 @@
 import os
 import uuid
+
 import pymysql
 import requests
 from flask import Flask, jsonify, make_response, render_template_string, request
@@ -7,28 +8,117 @@ from flask import Flask, jsonify, make_response, render_template_string, request
 app = Flask(__name__)
 
 HTML_PAGE = """<!DOCTYPE html>
-<html lang="fi">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Viikko 5 LLM Chat</title>
+  <title>Week 5 LLM Chat</title>
   <style>
-    body { font-family: sans-serif; max-width: 720px; margin: 2em auto; padding: 0 1em; }
-    #chat { border: 1px solid #ccc; padding: 1em; min-height: 240px; max-height: 450px; overflow-y: auto; margin-bottom: 1em; background: #fafafa; }
-    .msg { margin: 0.5em 0; padding: 0.5em 0.75em; border-radius: 6px; white-space: pre-wrap; }
-    .user { background: #e3f2fd; }
-    .assistant { background: #eeeeee; }
-    form { display: flex; gap: 0.5em; }
-    input[type="text"] { flex: 1; padding: 0.6em; font-size: 1em; }
-    button { padding: 0.6em 1.2em; font-size: 1em; cursor: pointer; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background-color: #111827;
+      color: #e5e7eb;
+      max-width: 760px;
+      margin: 2.5rem auto;
+      padding: 0 1rem;
+      line-height: 1.5;
+    }
+    h1 {
+      margin: 0 0 0.4rem 0;
+      font-size: 1.6rem;
+      font-weight: 600;
+      color: #60a5fa;
+    }
+    .nav {
+      margin-bottom: 1.25rem;
+      font-size: 0.95rem;
+      color: #93c5fd;
+    }
+    .nav a {
+      color: #60a5fa;
+      text-decoration: none;
+    }
+    .nav a:hover {
+      color: #93c5fd;
+      text-decoration: underline;
+    }
+    .nav span {
+      margin: 0 0.5rem;
+      color: #3b82f6;
+    }
+    #chat {
+      border: 1px solid #1e3a8a;
+      background-color: #0b1120;
+      border-radius: 8px;
+      padding: 1rem;
+      min-height: 280px;
+      max-height: 460px;
+      overflow-y: auto;
+      margin-bottom: 1rem;
+    }
+    .msg {
+      margin: 0.6rem 0;
+      padding: 0.65rem 0.85rem;
+      border-radius: 6px;
+      white-space: pre-wrap;
+      font-size: 0.95rem;
+    }
+    .user {
+      background-color: #172554;
+      border: 1px solid #1d4ed8;
+      color: #dbeafe;
+    }
+    .assistant {
+      background-color: #111827;
+      border: 1px solid #1e293b;
+      color: #93c5fd;
+    }
+    form {
+      display: flex;
+      gap: 0.6rem;
+    }
+    input[type="text"] {
+      flex: 1;
+      padding: 0.65rem 0.85rem;
+      font-size: 0.95rem;
+      background-color: #0b1120;
+      color: #e5e7eb;
+      border: 1px solid #1d4ed8;
+      border-radius: 6px;
+      outline: none;
+    }
+    input[type="text"]:focus {
+      border-color: #60a5fa;
+    }
+    input[type="text"]::placeholder {
+      color: #6b7280;
+    }
+    button {
+      padding: 0.65rem 1.25rem;
+      font-size: 0.95rem;
+      font-weight: 500;
+      background-color: #1d4ed8;
+      color: #eff6ff;
+      border: 1px solid #2563eb;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    button:hover {
+      background-color: #2563eb;
+    }
   </style>
 </head>
 <body>
-  <h1>Viikko 5 — Self-Hosted LLM Chat</h1>
-  <p><a href="health">Health (/viikko5/health)</a> | <a href="http://86.50.20.7/viikko4/">Week 4</a></p>
+  <h1>Week 5 — Self-Hosted LLM Chat</h1>
+  <p class="nav">
+    <a href="health">Health (/viikko5/health)</a>
+    <span>|</span>
+    <a href="http://86.50.20.7/viikko4/">Week 4</a>
+  </p>
   <div id="chat"></div>
   <form id="chat-form">
-    <input id="prompt" type="text" placeholder="Kirjoita viesti..." autocomplete="off" required>
-    <button type="submit">Lähetä</button>
+    <input id="prompt" type="text" placeholder="Type a message..." autocomplete="off" required>
+    <button type="submit">Send</button>
   </form>
   <script>
     const basePath = window.location.pathname.endsWith("/")
@@ -41,7 +131,8 @@ HTML_PAGE = """<!DOCTYPE html>
     function addMessage(role, text) {
       const div = document.createElement("div");
       div.className = "msg " + role;
-      div.textContent = (role === "user" ? "Sinä: " : "Malli: ") + text;
+      const prefix = role === "user" ? "You: " : "Assistant: ";
+      div.textContent = prefix + text;
       chatBox.appendChild(div);
       chatBox.scrollTop = chatBox.scrollHeight;
     }
@@ -67,7 +158,7 @@ HTML_PAGE = """<!DOCTYPE html>
         body: JSON.stringify({ message: text })
       });
       const data = await res.json();
-      addMessage("assistant", data.reply || data.error || "Ei vastausta");
+      addMessage("assistant", data.reply || data.error || "No response");
     });
 
     loadHistory();
@@ -160,13 +251,13 @@ def chat():
     data = request.get_json(silent=True) or {}
     user_msg = (data.get("message") or "").strip()
     if not user_msg:
-        return jsonify({"error": "Tyhjä viesti"}), 400
+        return jsonify({"error": "Empty message"}), 400
 
     save_message(sid, "user", user_msg)
     try:
         reply = ask_ollama(user_msg)
-    except Exception as exc:
-        reply = f"Mallivirhe: {exc}"
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        reply = f"Model error: {exc}"
     save_message(sid, "assistant", reply)
 
     resp = make_response(jsonify({"reply": reply}))
